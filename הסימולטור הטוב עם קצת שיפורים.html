@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="he">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CityCraft: Metropolis Simulator (Ultimate Edition)</title>
+    <style>
+        :root {
+            --bg-glass: rgba(255, 255, 255, 0.95);
+            --border-glass: rgba(255, 255, 255, 0.8);
+            --text-main: #2c3e50;
+            --accent-blue: #2980b9;
+            --accent-green: #27ae60;
+            --accent-red: #c0392b;
+            --accent-gold: #f39c12;
+            --shadow-light: rgba(0, 0, 0, 0.08);
+            --shadow-heavy: rgba(0, 0, 0, 0.15);
+        }
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+            background-color: #7CB342;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: var(--text-main); user-select: none;
+        }
+
+        #gameCanvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+        #gameCanvas.dragging { cursor: grabbing; }
+
+        .panel {
+            background: var(--bg-glass); backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px);
+            border: 1px solid var(--border-glass); border-radius: 16px;
+            box-shadow: 0 8px 24px var(--shadow-heavy);
+            position: absolute; z-index: 10; padding: 15px; box-sizing: border-box;
+        }
+
+        #hud-top {
+            top: 20px; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 20px; align-items: center; font-weight: 800; font-size: 1.1rem;
+            white-space: nowrap; transition: all 0.3s;
+        }
+        .stat { display: flex; align-items: center; gap: 6px; }
+        .val-money { color: var(--accent-green); }
+        .val-pop { color: var(--accent-blue); }
+        .val-energy { color: var(--accent-gold); }
+        .val-happy { color: #e74c3c; }
+
+        #dash-left {
+            top: 20px; left: 20px; width: 280px; display: flex; flex-direction: column; gap: 15px;
+            max-height: 90vh; overflow-y: auto;
+        }
+        .section-title { font-size: 1.15rem; color: var(--accent-blue); margin: 0 0 10px 0; border-bottom: 2px solid rgba(0,0,0,0.05); padding-bottom: 5px; }
+        .inv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 0.95rem; font-weight: bold; }
+        .inv-item { background: rgba(0,0,0,0.03); padding: 8px; border-radius: 6px; border: 1px solid rgba(0,0,0,0.05); display: flex; justify-content: space-between;}
+        
+        .btn {
+            background: #fff; border: 2px solid var(--accent-blue); color: var(--accent-blue);
+            padding: 10px; border-radius: 8px; cursor: pointer; font-weight: 800; 
+            transition: all 0.2s ease; text-align: center; width: 100%; box-shadow: 0 4px 6px var(--shadow-light);
+        }
+        .btn:hover { background: var(--accent-blue); color: #fff; transform: translateY(-2px); box-shadow: 0 6px 12px var(--shadow-heavy); }
+        .btn:active { transform: translateY(0); }
+        .btn-action { margin-top: 5px; }
+
+        #build-menu-container {
+            bottom: 20px; left: 50%; transform: translateX(-50%);
+            width: 90%; max-width: 1200px; overflow-x: auto; overflow-y: hidden;
+            display: flex; gap: 12px; padding: 15px; scroll-behavior: smooth;
+        }
+        #build-menu-container::-webkit-scrollbar { height: 10px; }
+        #build-menu-container::-webkit-scrollbar-track { background: rgba(0,0,0,0.05); border-radius: 5px; }
+        #build-menu-container::-webkit-scrollbar-thumb { background: var(--accent-blue); border-radius: 5px; }
+
+        .build-item {
+            display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+            min-width: 120px; padding: 12px 5px; background: rgba(255,255,255,0.7);
+            border: 2px solid rgba(0,0,0,0.08); border-radius: 12px; cursor: pointer; transition: 0.2s;
+            box-shadow: 0 4px 6px var(--shadow-light);
+        }
+        .build-item:hover { border-color: var(--accent-blue); background: #fff; transform: translateY(-3px); }
+        .build-item.active { border-color: var(--accent-green); background: #f0fff4; box-shadow: 0 0 0 3px rgba(39, 174, 96, 0.3); }
+        .b-icon { font-size: 1.8rem; margin-bottom: 5px; }
+        .b-name { font-weight: 800; font-size: 0.95rem; text-align: center; color: var(--text-main); }
+        .b-cost { color: var(--accent-green); font-size: 0.85rem; margin-top: 4px; font-weight: bold; }
+        .b-req { color: #7f8c8d; font-size: 0.75rem; text-align: center; margin-top: 4px; line-height: 1.3; font-weight: 600; }
+        .b-req span { display: block; color: var(--accent-gold); }
+
+        .modal-overlay {
+            display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.4); backdrop-filter: blur(4px); z-index: 99;
+        }
+        .modal {
+            display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 550px; max-height: 85vh; overflow-y: auto; z-index: 100;
+        }
+        .modal.active, .modal-overlay.active { display: block; }
+        .close-btn { position: absolute; top: 15px; left: 15px; background: rgba(0,0,0,0.05); border: none; border-radius: 50%; width: 35px; height: 35px; color: var(--text-main); font-size: 1.2rem; cursor: pointer; transition: 0.2s; }
+        .close-btn:hover { background: var(--accent-red); color: #fff; }
+        
+        .market-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid rgba(0,0,0,0.05); }
+        .market-actions { display: flex; gap: 10px; }
+        .market-actions .btn { padding: 8px 15px; width: auto; }
+
+        #toaster { position: absolute; top: 80px; right: 20px; display: flex; flex-direction: column; gap: 10px; pointer-events: none; z-index: 1000; }
+        .toast {
+            background: #fff; border-right: 6px solid var(--accent-blue); color: var(--text-main);
+            padding: 15px 25px; border-radius: 8px; font-weight: bold; font-size: 1.05rem;
+            animation: slideIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), fadeOut 0.5s 4s forwards;
+            box-shadow: 0 10px 25px var(--shadow-heavy);
+        }
+        .toast.error { border-color: var(--accent-red); }
+        .toast.success { border-color: var(--accent-green); }
+
+        @keyframes slideIn { from { transform: translateX(120%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        @keyframes fadeOut { to { opacity: 0; transform: translateY(-20px); } }
+
+        .saves-list-item { display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.05); padding: 10px 15px; border-radius: 8px; margin-bottom: 10px; border: 1px solid rgba(0,0,0,0.05); }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas" oncontextmenu="return false;"></canvas>
+
+    <div id="hud-top" class="panel">
+        <div class="stat">🕒 <span id="ui-time">08:00</span> (יום <span id="ui-day">1</span>)</div>
+        <div class="stat" title="תושבים בעיר">👥 <span id="ui-pop" class="val-pop">0</span></div>
+        <div class="stat" title="מקומות תעסוקה מאוישים">💼 <span id="ui-jobs">0 / 0</span></div>
+        <div class="stat" title="תזרים הון">🏦 <span id="ui-money" class="val-money">₪5,000</span></div>
+        <div class="stat" title="ייצור וצריכת אנרגיה">⚡ <span id="ui-energy" class="val-energy">0 / 0</span></div>
+        <div class="stat" title="מדד אושר תושבים">❤️ <span id="ui-happy" class="val-happy">100%</span></div>
+        <div class="stat" title="הכנסה לשעה">📈 <span id="ui-income" class="val-money">+₪0</span>/ש</div>
+    </div>
+
+    <div id="dash-left" class="panel">
+        <h3 class="section-title">מחסני המטרופולין</h3>
+        <div class="inv-grid">
+            <div class="inv-item" title="משמש לבנייה בסיסית"><span>🪵 עץ:</span> <span id="inv-wood" style="color:#8e44ad;">0</span></div>
+            <div class="inv-item" title="מיוצר במפעלים, נדרש לבתים"><span>🧱 לבנים:</span> <span id="inv-bricks" style="color:#c0392b;">0</span></div>
+            <div class="inv-item" title="משמש לשדרוגים"><span>🔩 מסמרים:</span> <span id="inv-nails" style="color:#7f8c8d;">0</span></div>
+            <div class="inv-item" title="חיוני למבני תעשייה כבדים"><span>⚙️ פלדה:</span> <span id="inv-steel" style="color:#2c3e50;">0</span></div>
+        </div>
+
+        <h3 class="section-title" style="margin-top: 15px;">ניהול העיר</h3>
+        <button class="btn btn-action" onclick="toggleModal('marketModal')">🛒 שוק מסחר גלובלי</button>
+        <button class="btn btn-action" style="border-color:var(--accent-red); color:var(--accent-red);" onclick="toggleModal('bankModal')">🏦 בנק הלוואות</button>
+        <button class="btn btn-action" style="border-color:var(--accent-gold); color:var(--accent-gold);" onclick="toggleModal('helpModal')">📖 ספר הוראות וחוקים</button>
+        
+        <h3 class="section-title" style="margin-top: 15px;">שמירות משחק</h3>
+        <button class="btn btn-action" style="border-color:#8e44ad; color:#8e44ad;" onclick="toggleModal('savesModal'); loadSavesList();">💾 ניהול שמירות מתקדם</button>
+        <button class="btn btn-action" style="border-color:#e67e22; color:#e67e22;" onclick="resetSave()">🗑️ איפוס והתחלה מחדש</button>
+    </div>
+
+    <div id="build-menu-container" class="panel"></div>
+    <div id="toaster"></div>
+
+    <div class="modal-overlay" id="overlay" onclick="closeAllModals()"></div>
+
+    <div id="marketModal" class="panel modal">
+        <button class="close-btn" onclick="closeAllModals()">✖</button>
+        <h2 style="color:var(--accent-blue); margin-top:0;">מרכז סחר ולוגיסטיקה</h2>
+        <p style="font-size:0.95rem; color:#7f8c8d;">רכשו חומרי בנייה. מחירי השוק עולים ככל שקונים, ויורדים כשמוכרים.</p>
+        <div id="market-items"></div>
+    </div>
+
+    <div id="bankModal" class="panel modal">
+        <button class="close-btn" onclick="closeAllModals()">✖</button>
+        <h2 style="color:var(--accent-red); margin-top:0;">בנק המטרופולין</h2>
+        <p>חוב נוכחי נושא ריבית: <strong id="ui-debt" style="color:var(--accent-red); font-size:1.4rem;">₪0</strong></p>
+        <p style="font-size:0.9rem; color:#34495e; background: rgba(0,0,0,0.05); padding: 10px; border-radius: 8px;">הריבית היומית עומדת על 5%. החזר אוטומטי מנוכה מתזרים המזומנים החיובי בשעה 12:00 בצהריים.</p>
+        <div style="display:flex; gap:15px; margin-top:25px;">
+            <button class="btn" style="border-color:var(--accent-green); color:var(--accent-green);" onclick="takeLoan(5000)">קח ₪5,000</button>
+            <button class="btn" style="border-color:var(--accent-green); color:var(--accent-green);" onclick="takeLoan(20000)">קח ₪20,000</button>
+        </div>
+        <button class="btn" style="border-color:var(--accent-red); color:var(--accent-red); margin-top:15px;" onclick="payDebt()">החזר חוב מיתרה זמינה</button>
+    </div>
+
+    <div id="helpModal" class="panel modal">
+        <button class="close-btn" onclick="closeAllModals()">✖</button>
+        <h2 style="color:var(--accent-gold); margin-top:0;">ברוכים הבאים ל-CityCraft (גרסה מתקדמת)</h2>
+        <div style="font-size:1rem; line-height: 1.6; color:var(--text-main);">
+            <p><strong style="color:var(--accent-blue)">1. כריתה וסלילה:</strong> לחצו וגררו את העכבר כדי לכרות עצים ברצף או לסלול כבישים ארוכים.</p>
+            <p><strong style="color:var(--accent-blue)">2. ניווט:</strong> לחצו על <b>הלחצן הימני</b> של העכבר או על הגלגלת וגררו כדי להזיז את המצלמה. השתמשו בגלגלת לעשות זום.</p>
+            <p><strong style="color:var(--accent-blue)">3. ביטול והריסה:</strong> טעיתם במיקום? בחרו בכלי הריסה, לחצו על המבנה - וקבלו החזר מלא.</p>
+            <p><strong style="color:var(--accent-red)">4. כבישים חכמים:</strong> כל מבנה חייב כביש גישה. כבישים מתחברים אוטומטית ויוצרים צמתים, נתיבים ופסים מקווקווים לפי כיוון הסלילה.</p>
+        </div>
+    </div>
+
+    <div id="savesModal" class="panel modal">
+        <button class="close-btn" onclick="closeAllModals()">✖</button>
+        <h2 style="color:var(--accent-blue); margin-top:0;">היסטורית שמירות</h2>
+        <div style="display:flex; gap:10px; margin-bottom:15px;">
+            <input type="text" id="save-name-input" placeholder="שם לשמירה החדשה..." style="flex:1; padding:8px; border-radius:4px; border:1px solid #ccc; font-family:inherit;">
+            <button class="btn" style="width:auto; padding:8px 20px;" onclick="saveCurrentGame(false)">שמור עכשיו</button>
+        </div>
+        <div id="saves-list" style="display:flex; flex-direction:column; max-height:300px; overflow-y:auto;">
+            <!-- רשימת השמירות תטען לכאן -->
+        </div>
+    </div>
+
+<script>
+const CONFIG = {
+    MAP_SIZE: 150,
+    TILE_SIZE: 45, 
+    TPS: 30,
+    DAY_LENGTH: 24000,
+    BUFFER_ZONE: 1
+};
+
+const STATE = {
+    money: 5000,
+    debt: 0,
+    income: 0,
+    population: 0,
+    employed: 0,
+    totalJobs: 0,
+    energyProduced: 0,
+    energyConsumed: 0,
+    happiness: 100,
+    timeOfDay: 8000,
+    daysPassed: 1,
+    currentMode: 'cursor',
+    inventory: { wood: 0, bricks: 0, nails: 0, steel: 0 },
+    camera: { x: 0, y: 0, zoom: 1, targetZoom: 1 }
+};
+
+const BUILDINGS = {
+    cursor:      { icon: '🖱️', name: 'סמן מידע', cost: 0, req: null, desc: 'מידע חופשי' },
+    chop:        { icon: '🪓', name: 'חטיבה', cost: 0, req: null, desc: 'גרירה לאיסוף' },
+    demolish:    { icon: '💣', name: 'הריסה', cost: 0, req: null, desc: 'החזר כספי מלא' },
+    road:        { icon: '🛣️', name: 'כביש גישה', cost: 15, req: {}, size: 1, type: 'infra', color: '#34495e' },
+    park:        { icon: '🌳', name: 'פארק ציבורי', cost: 150, req: {wood: 10}, size: 2, pop: 0, jobs: 2, income: -10, energy: 0, happyMod: 15, color: '#2ecc71' },
+    house:       { icon: '🏠', name: 'שכונת מגורים', cost: 250, req: {wood: 15}, size: 2, pop: 12, jobs: 0, income: 25, energy: -2, color: '#3498db', light: '#ecf0f1' },
+    shop:        { icon: '🏪', name: 'מרכז קניות', cost: 600, req: {wood: 10, bricks: 15}, size: 3, pop: 0, jobs: 10, income: 80, energy: -5, color: '#e74c3c', light: '#f1c40f' },
+    office:      { icon: '🏢', name: 'מגדל משרדים', cost: 2000, req: {bricks: 30, steel: 10}, size: 4, pop: 0, jobs: 40, income: 300, energy: -15, color: '#9b59b6', light: '#ecf0f1' },
+    forestry:    { icon: '🌲', name: 'חוות יערנות', cost: 1500, req: {wood: 20, nails: 30}, size: 4, pop: 0, jobs: 8, income: -20, energy: -5, color: '#1abc9c', produces: 'wood', amount: 8, ticksToProd: 800 },
+    factory:     { icon: '🏭', name: 'מפעל לבנים', cost: 4000, req: {bricks: 40, steel: 20}, size: 5, pop: 0, jobs: 50, income: -50, energy: -25, color: '#7f8c8d', produces: 'bricks', amount: 10, ticksToProd: 1000 },
+    steel_mill:  { icon: '🏗️', name: 'תעשיית פלדה', cost: 8000, req: {bricks: 50, wood: 20}, size: 5, pop: 0, jobs: 60, income: -80, energy: -35, color: '#34495e', produces: 'steel', amount: 5, ticksToProd: 1200 },
+    powerplant:  { icon: '⚡', name: 'תחנת כוח', cost: 3500, req: {bricks: 25, steel: 25}, size: 4, pop: 0, jobs: 15, income: -60, energy: 120, color: '#d35400', light: '#f39c12' },
+    luxury_rest: { icon: '🍽️', name: 'מסעדת יוקרה', cost: 6000, req: {bricks: 30, steel: 15, nails: 50}, size: 4, pop: 0, jobs: 40, income: 800, energy: -40, happyMod: 20, color: '#f39c12', light: '#f1c40f' }
+};
+
+const MARKET = {
+    wood:   { icon: '🪵', name: 'עץ', basePrice: 12, price: 12, vol: 0.1 },
+    bricks: { icon: '🧱', name: 'לבנים', basePrice: 40, price: 40, vol: 0.08 },
+    nails:  { icon: '🔩', name: 'מסמרים', basePrice: 10, price: 10, vol: 0.05 },
+    steel:  { icon: '⚙️', name: 'פלדה', basePrice: 120, price: 120, vol: 0.15 }
+};
+
+const grid = Array(CONFIG.MAP_SIZE).fill().map(() => Array(CONFIG.MAP_SIZE).fill(null));
+const entities = [];
+const agents = []; 
+const particles = [];
+
+// ======================= SAVE SYSTEM =======================
+function getSaves() {
+    return JSON.parse(localStorage.getItem('cityCraftSavesList') || '{}');
+}
+
+function saveCurrentGame(isAuto = false) {
+    let name = "שמירה אוטומטית אחרונה";
+    if (!isAuto) {
+        const inputVal = document.getElementById('save-name-input').value.trim();
+        name = inputVal || `שמירה מ-${new Date().toLocaleTimeString('he-IL')}`;
+    }
+    
+    const saves = getSaves();
+    saves[name] = { state: STATE, entities: entities, market: MARKET };
+    localStorage.setItem('cityCraftSavesList', JSON.stringify(saves));
+    
+    if(!isAuto) {
+        document.getElementById('save-name-input').value = '';
+        loadSavesList();
+        notify("המשחק נשמר בשם: " + name, "success");
+    }
+}
+
+function loadSaveByName(name) {
+    const saves = getSaves();
+    const data = saves[name];
+    if(data) {
+        try {
+            Object.assign(STATE, data.state);
+            Object.assign(MARKET, data.market);
+            entities.length = 0;
+            data.entities.forEach(e => entities.push(e));
+            
+            for(let i=0; i<CONFIG.MAP_SIZE; i++) grid[i].fill(null);
+            
+            entities.forEach(e => {
+                if(e.type === 'tree') {
+                    if(grid[e.x] && grid[e.x][e.y] !== undefined) grid[e.x][e.y] = e;
+                } else {
+                    const b = BUILDINGS[e.type];
+                    if(b) {
+                        for(let i=0; i<b.size; i++) {
+                            for(let j=0; j<b.size; j++) {
+                                if(grid[e.x+i] && grid[e.x+i][e.y+j] !== undefined) {
+                                    grid[e.x+i][e.y+j] = e;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            notify("נטען בהצלחה: " + name, "success");
+            closeAllModals();
+            recalculateMacro();
+            return true;
+        } catch (e) {
+            console.error(e);
+        }
+    }
+    return false;
+}
+
+function loadSavesList() {
+    const list = document.getElementById('saves-list');
+    list.innerHTML = '';
+    const saves = getSaves();
+    for(let key in saves) {
+        list.innerHTML += `
+            <div class="saves-list-item">
+                <strong style="font-size:1.05rem;">${key}</strong>
+                <div style="display:flex; gap:8px;">
+                    <button class="btn" style="padding:6px 15px; width:auto;" onclick="loadSaveByName('${key}')">טען</button>
+                    <button class="btn" style="padding:6px 15px; width:auto; border-color:var(--accent-red); color:var(--accent-red);" onclick="deleteSave('${key}')">מחק</button>
+                </div>
+            </div>
+        `;
+    }
+    if(Object.keys(saves).length === 0) {
+        list.innerHTML = '<p style="text-align:center; color:#7f8c8d;">אין שמירות זמינות</p>';
+    }
+}
+
+function deleteSave(name) {
+    if(confirm(`האם אתה בטוח שברצונך למחוק את השמירה "${name}"?`)) {
+        const saves = getSaves();
+        delete saves[name];
+        localStorage.setItem('cityCraftSavesList', JSON.stringify(saves));
+        loadSavesList();
+    }
+}
+
+function resetSave() {
+    if(confirm("למחוק עיר זו ולהתחיל משחק חדש?")) {
+        // We only clear the auto save for reset, keeping named saves
+        const saves = getSaves();
+        delete saves["שמירה אוטומטית אחרונה"];
+        localStorage.setItem('cityCraftSavesList', JSON.stringify(saves));
+        location.reload();
+    }
+}
+
+function init() {
+    const isLoaded = loadSaveByName("שמירה אוטומטית אחרונה");
+
+    if (!isLoaded) {
+        for(let i=0; i<CONFIG.MAP_SIZE; i++) {
+            for(let j=0; j<CONFIG.MAP_SIZE; j++) {
+                let distToCenter = Math.sqrt(Math.pow(i - CONFIG.MAP_SIZE/2, 2) + Math.pow(j - CONFIG.MAP_SIZE/2, 2));
+                if(distToCenter > 3 && Math.random() < 0.22) {
+                    const tree = { type: 'tree', x: i, y: j, hp: 1, sway: Math.random()*10, variation: Math.random() };
+                    grid[i][j] = tree; entities.push(tree);
+                }
+            }
+        }
+        STATE.camera.x = (CONFIG.MAP_SIZE * CONFIG.TILE_SIZE / 2) - (window.innerWidth / 2);
+        STATE.camera.y = (CONFIG.MAP_SIZE * CONFIG.TILE_SIZE / 2) - (window.innerHeight / 2);
+    }
+
+    buildUI();
+    recalculateMacro();
+    updateUI();
+
+    setInterval(() => saveCurrentGame(true), 15000); 
+    window.addEventListener('beforeunload', () => saveCurrentGame(true));
+}
+
+function buildUI() {
+    const menu = document.getElementById('build-menu-container');
+    menu.innerHTML = '';
+    for(let key in BUILDINGS) {
+        const b = BUILDINGS[key];
+        let reqHTML = '';
+        if(b.req) {
+            let reqs = [];
+            for(let mat in b.req) reqs.push(`${b.req[mat]} ${MARKET[mat] ? MARKET[mat].name : mat}`);
+            reqHTML = `<span>דורש:</span> ${reqs.join(', ')}`;
+        }
+
+        const btn = document.createElement('div');
+        btn.className = `build-item ${key === 'cursor' ? 'active' : ''}`;
+        btn.onclick = () => setMode(key, btn);
+        btn.innerHTML = `
+            <div class="b-icon">${b.icon}</div>
+            <div class="b-name">${b.name}</div>
+            <div class="b-cost">${b.cost > 0 ? '₪'+b.cost.toLocaleString() : (b.desc || '')}</div>
+            ${reqHTML ? `<div class="b-req">${reqHTML}</div>` : ''}
+        `;
+        menu.appendChild(btn);
+    }
+
+    const market = document.getElementById('market-items');
+    market.innerHTML = '';
+    for(let key in MARKET) {
+        const item = MARKET[key];
+        market.innerHTML += `
+            <div class="market-row">
+                <div style="font-weight:800; font-size:1.2rem; color:var(--text-main);">${item.icon} ${item.name} <br><span style="font-size:0.85rem; color:#7f8c8d; font-weight:600;">מחיר יחידה: ₪<span id="price-${key}">${Math.floor(item.price)}</span></span></div>
+                <div class="market-actions">
+                    <button class="btn" style="border-color:var(--accent-red); color:var(--accent-red);" onclick="trade('${key}', 'sell', 5)">מכור 5 (₪<span id="sell-total-${key}">${Math.floor(item.price)*5}</span>)</button>
+                    <button class="btn" style="border-color:var(--accent-green); color:var(--accent-green);" onclick="trade('${key}', 'buy', 5)">קנה 5 (₪<span id="buy-total-${key}">${Math.floor(item.price)*5}</span>)</button>
+                </div>
+            </div>
+        `;
+    }
+}
+
+function hasReqs(reqs) {
+    if(!reqs) return true;
+    for(let key in reqs) if(STATE.inventory[key] < reqs[key]) return false;
+    return true;
+}
+
+function checkBufferZone(x, y, size) {
+    const b = CONFIG.BUFFER_ZONE;
+    for(let i = x - b; i < x + size + b; i++) {
+        for(let j = y - b; j < y + size + b; j++) {
+            if(i>=0 && i<CONFIG.MAP_SIZE && j>=0 && j<CONFIG.MAP_SIZE) {
+                const cell = grid[i][j];
+                if(cell !== null && cell.type !== 'road' && cell.type !== 'tree') return false;
+            }
+        }
+    }
+    return true;
+}
+
+function hasAdjacentRoad(x, y, size) {
+    for(let i=x; i<x+size; i++) {
+        if(y-1 >= 0 && grid[i][y-1] && grid[i][y-1].type === 'road') return true;
+        if(y+size < CONFIG.MAP_SIZE && grid[i][y+size] && grid[i][y+size].type === 'road') return true;
+    }
+    for(let j=y; j<y+size; j++) {
+        if(x-1 >= 0 && grid[x-1][j] && grid[x-1][j].type === 'road') return true;
+        if(x+size < CONFIG.MAP_SIZE && grid[x+size][j] && grid[x+size][j].type === 'road') return true;
+    }
+    return false;
+}
+
+function executeBuild(x, y, isDraggingBuild = false) {
+    const b = BUILDINGS[STATE.currentMode];
+    if(!b) return;
+
+    if(x < 0 || y < 0 || x+b.size > CONFIG.MAP_SIZE || y+b.size > CONFIG.MAP_SIZE) return;
+    
+    if(STATE.currentMode === 'road') {
+        if(grid[x][y] !== null) return; 
+    } else {
+        if(!checkBufferZone(x, y, b.size)) { if(!isDraggingBuild) notify("יש להשאיר מרווח של בלוק אחד ממבנים אחרים!", "error"); return; }
+        if(!hasAdjacentRoad(x, y, b.size)) { if(!isDraggingBuild) notify("חובה לבנות מבנה בצמוד לכביש גישה!", "error"); return; }
+    }
+
+    if(STATE.money < b.cost) { if(!isDraggingBuild) notify("שגיאה: אין מספיק הון!", "error"); return; }
+    if(!hasReqs(b.req)) { if(!isDraggingBuild) notify("שגיאה: חסרים חומרי בנייה!", "error"); return; }
+
+    STATE.money -= b.cost;
+    for(let k in b.req) STATE.inventory[k] -= b.req[k];
+
+    const entity = { type: STATE.currentMode, x: x, y: y, size: b.size, tick: 0 };
+    for(let i=0; i<b.size; i++) {
+        for(let j=0; j<b.size; j++) grid[x+i][y+j] = entity;
+    }
+    entities.push(entity);
+    
+    if(!isDraggingBuild || STATE.currentMode !== 'road') {
+        spawnParticles(x * CONFIG.TILE_SIZE + (b.size*CONFIG.TILE_SIZE)/2, y * CONFIG.TILE_SIZE + (b.size*CONFIG.TILE_SIZE)/2, b.color, 20);
+        if(!isDraggingBuild) notify(`נבנה בהצלחה: ${b.name}`, "success");
+    }
+    
+    recalculateMacro();
+}
+
+function chopTree(x, y) {
+    if(x>=0 && x<CONFIG.MAP_SIZE && y>=0 && y<CONFIG.MAP_SIZE) {
+        const t = grid[x][y];
+        if(t && t.type === 'tree') {
+            grid[x][y] = null;
+            const idx = entities.indexOf(t);
+            if(idx > -1) entities.splice(idx, 1);
+            
+            STATE.inventory.wood += 3;
+            spawnParticles(x * CONFIG.TILE_SIZE + 22, y * CONFIG.TILE_SIZE + 22, '#e67e22', 8);
+            updateUI();
+        }
+    }
+}
+
+function demolish(x, y) {
+    const target = grid[x][y];
+    if(target && target.type !== 'tree') {
+        const b = BUILDINGS[target.type];
+        if(b) {
+            STATE.money += b.cost;
+            if(b.req) {
+                for(let k in b.req) STATE.inventory[k] += b.req[k];
+            }
+            
+            for(let i=0; i<target.size; i++) {
+                for(let j=0; j<target.size; j++) {
+                    grid[target.x+i][target.y+j] = null;
+                }
+            }
+            
+            const idx = entities.indexOf(target);
+            if(idx > -1) entities.splice(idx, 1);
+            
+            spawnParticles(target.x * CONFIG.TILE_SIZE + (target.size*CONFIG.TILE_SIZE)/2, target.y * CONFIG.TILE_SIZE + (target.size*CONFIG.TILE_SIZE)/2, '#e74c3c', 25);
+            recalculateMacro();
+        }
+    }
+}
+
+function recalculateMacro() {
+    STATE.population = 0; STATE.totalJobs = 0; STATE.employed = 0;
+    let baseIncome = 0; STATE.energyProduced = 0; STATE.energyConsumed = 0;
+    let parks = 0; let luxury = 0;
+
+    entities.forEach(e => {
+        if(e.type === 'tree') return; 
+        const b = BUILDINGS[e.type];
+        if(!b) return;
+        
+        STATE.population += (b.pop || 0);
+        STATE.totalJobs += (b.jobs || 0);
+        const inc = (b.income || 0);
+        if(inc > 0) {
+            if(e.type !== 'road' && hasAdjacentRoad(e.x, e.y, e.size)) baseIncome += inc;
+        } else {
+            baseIncome += inc;
+        }
+        
+        if(b.energy > 0) STATE.energyProduced += b.energy;
+        else if(b.energy < 0) STATE.energyConsumed += Math.abs(b.energy);
+
+        if(e.type === 'park') parks++;
+        if(e.type === 'luxury_rest') luxury++;
+    });
+
+    STATE.employed = Math.min(STATE.population, STATE.totalJobs);
+    let unemployed = Math.max(0, STATE.population - STATE.employed);
+
+    let blackout = STATE.energyConsumed > STATE.energyProduced;
+    let h = 60 + (parks * 8) + (luxury * 15) - (unemployed * 3);
+    if(blackout) h -= 40;
+    STATE.happiness = Math.max(0, Math.min(100, h));
+
+    let taxMultiplier = STATE.happiness / 100;
+    STATE.income = (baseIncome * taxMultiplier);
+    if(STATE.debt > 0) STATE.income -= (STATE.debt * 0.05 / 24); 
+
+    updateUI();
+}
+
+function trade(item, action, qty) {
+    const unit = Math.floor(MARKET[item].price);
+    const price = unit * qty;
+    if(action === 'buy') {
+        if(STATE.money >= price) {
+            STATE.money -= price; STATE.inventory[item] += qty;
+            MARKET[item].price *= (1 + MARKET[item].vol);
+            MARKET[item].price = Math.min(MARKET[item].price, MARKET[item].basePrice * 4);
+        }
+    } else {
+        if(STATE.inventory[item] >= qty) {
+            STATE.money += price; STATE.inventory[item] -= qty;
+            MARKET[item].price = Math.max(MARKET[item].basePrice, MARKET[item].price * (1 - MARKET[item].vol/2));
+        }
+    }
+    updateUI();
+}
+
+function takeLoan(amt) { STATE.money+=amt; STATE.debt+=amt; recalculateMacro(); }
+function payDebt() {
+    if(STATE.debt<=0) return;
+    let pay = Math.min(STATE.money, STATE.debt);
+    STATE.money -= pay; STATE.debt -= pay;
+    recalculateMacro();
+}
+
+setInterval(() => {
+    STATE.timeOfDay += 15;
+    if(STATE.timeOfDay >= CONFIG.DAY_LENGTH) {
+        STATE.timeOfDay = 0; STATE.daysPassed++;
+        for(let k in MARKET) {
+            MARKET[k].price += (Math.random()-0.5)*MARKET[k].vol*MARKET[k].basePrice;
+            MARKET[k].price = Math.max(MARKET[k].basePrice*0.2, Math.min(MARKET[k].price, MARKET[k].basePrice*4));
+        }
+    }
+
+    if(STATE.timeOfDay % 1000 < 15) {
+        STATE.money += STATE.income;
+        if(STATE.timeOfDay > 11900 && STATE.timeOfDay < 12100 && STATE.debt > 0 && STATE.money > STATE.debt*0.1) {
+            let p = STATE.debt*0.05; STATE.money -= p; STATE.debt -= p;
+        }
+        updateUI();
+    }
+
+    entities.forEach(e => {
+        if(e.type === 'tree') { if(e.sway > 0) e.sway--; return; }
+
+        const b = BUILDINGS[e.type];
+        if(b && b.produces) {
+            e.tick++;
+            if(e.tick >= b.ticksToProd) {
+                e.tick = 0; STATE.inventory[b.produces] += b.amount;
+                spawnParticles(e.x*CONFIG.TILE_SIZE+b.size*20, e.y*CONFIG.TILE_SIZE+b.size*20, '#27ae60', 4, true);
+                updateUI();
+            }
+        }
+        
+        if(e.type === 'road' && Math.random() < 0.015 && agents.length < (STATE.population * 1.5)) {
+            let isCar = Math.random() > 0.4;
+            let dir = Math.floor(Math.random() * 4); // 0=N, 1=E, 2=S, 3=W
+            let dx=0, dy=0;
+            let speed = isCar ? 3 : 1;
+            if(dir===0) dy = -speed; else if(dir===1) dx = speed; else if(dir===2) dy = speed; else dx = -speed;
+            
+            agents.push({ 
+                x: e.x*CONFIG.TILE_SIZE + 22, 
+                y: e.y*CONFIG.TILE_SIZE + 22, 
+                dx: dx, dy: dy,
+                life: isCar ? 150 : 300,
+                type: isCar ? 'car' : 'pedestrian',
+                color: isCar ? ['#e74c3c','#3498db','#f1c40f','#ecf0f1','#9b59b6'][Math.floor(Math.random()*5)] : '#2c3e50'
+            });
+        }
+    });
+
+    for(let i=agents.length-1; i>=0; i--) {
+        let a = agents[i]; 
+        if(Math.random() < 0.02) { let temp = a.dx; a.dx = a.dy; a.dy = -temp; }
+        a.x += a.dx; a.y += a.dy; a.life--;
+        if(a.life <= 0) agents.splice(i,1);
+    }
+    
+    for(let i=particles.length-1; i>=0; i--) {
+        let p = particles[i]; p.life--; p.y -= p.sy; p.x += p.sx; p.alpha -= 0.03;
+        if(p.life <= 0) particles.splice(i,1);
+    }
+
+}, 1000 / CONFIG.TPS);
+
+// ======================= CANVAS CONTROLS =======================
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+
+window.addEventListener('resize', () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; });
+window.dispatchEvent(new Event('resize'));
+
+let isLeftDragging = false;
+let isRightDragging = false; 
+let lastMx = 0, lastMy = 0; 
+let startClickX = 0, startClickY = 0;
+let gridX = -1, gridY = -1;
+
+canvas.addEventListener('mousedown', e => {
+    if(e.target !== canvas) return;
+    startClickX = e.clientX; startClickY = e.clientY;
+    lastMx = e.clientX; lastMy = e.clientY;
+    
+    if(e.button === 0) isLeftDragging = true;
+    if(e.button === 2 || e.button === 1) {
+        isRightDragging = true;
+        canvas.classList.add('dragging');
+    }
+});
+
+canvas.addEventListener('mousemove', e => {
+    if(isRightDragging) { 
+        STATE.camera.x -= (e.clientX - lastMx)/STATE.camera.zoom; 
+        STATE.camera.y -= (e.clientY - lastMy)/STATE.camera.zoom; 
+    }
+    lastMx = e.clientX; lastMy = e.clientY;
+    
+    let newGridX = Math.floor((e.clientX/STATE.camera.zoom + STATE.camera.x) / CONFIG.TILE_SIZE);
+    let newGridY = Math.floor((e.clientY/STATE.camera.zoom + STATE.camera.y) / CONFIG.TILE_SIZE);
+
+    if(isLeftDragging && (newGridX !== gridX || newGridY !== gridY)) {
+        if(STATE.currentMode === 'chop') chopTree(newGridX, newGridY);
+        if(STATE.currentMode === 'road') executeBuild(newGridX, newGridY, true);
+        if(STATE.currentMode === 'demolish') demolish(newGridX, newGridY);
+    }
+    
+    gridX = newGridX; gridY = newGridY;
+});
+
+canvas.addEventListener('mouseup', e => {
+    if(e.button === 0) {
+        isLeftDragging = false;
+        if(Math.abs(e.clientX - startClickX) < 5 && Math.abs(e.clientY - startClickY) < 5) {
+            if(STATE.currentMode === 'chop') chopTree(gridX, gridY);
+            else if(STATE.currentMode === 'demolish') demolish(gridX, gridY);
+            else if(STATE.currentMode !== 'cursor') executeBuild(gridX, gridY, false);
+        }
+    }
+    if(e.button === 2 || e.button === 1) {
+        isRightDragging = false;
+        canvas.classList.remove('dragging');
+    }
+});
+
+canvas.addEventListener('wheel', e => {
+    STATE.camera.targetZoom += e.deltaY > 0 ? -0.15 : 0.15;
+    STATE.camera.targetZoom = Math.max(0.4, Math.min(2.5, STATE.camera.targetZoom));
+});
+
+function draw() {
+    STATE.camera.zoom += (STATE.camera.targetZoom - STATE.camera.zoom) * 0.15;
+
+    ctx.fillStyle = '#7CB342'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    
+    ctx.save();
+    ctx.scale(STATE.camera.zoom, STATE.camera.zoom);
+    ctx.translate(-STATE.camera.x, -STATE.camera.y);
+
+    const isNight = STATE.timeOfDay < 5000 || STATE.timeOfDay > 19000;
+    const hasPower = STATE.energyProduced >= STATE.energyConsumed;
+
+    if(STATE.currentMode !== 'cursor' && STATE.currentMode !== 'chop' && STATE.currentMode !== 'demolish') {
+        ctx.strokeStyle = 'rgba(0,0,0,0.06)'; ctx.lineWidth = 1;
+        const sx = Math.max(0, Math.floor(STATE.camera.x / CONFIG.TILE_SIZE));
+        const sy = Math.max(0, Math.floor(STATE.camera.y / CONFIG.TILE_SIZE));
+        const ex = Math.min(CONFIG.MAP_SIZE, sx + Math.ceil(canvas.width/STATE.camera.zoom / CONFIG.TILE_SIZE) + 1);
+        const ey = Math.min(CONFIG.MAP_SIZE, sy + Math.ceil(canvas.height/STATE.camera.zoom / CONFIG.TILE_SIZE) + 1);
+        ctx.beginPath();
+        for(let i=sx; i<=ex; i++) { ctx.moveTo(i*CONFIG.TILE_SIZE, sy*CONFIG.TILE_SIZE); ctx.lineTo(i*CONFIG.TILE_SIZE, ey*CONFIG.TILE_SIZE); }
+        for(let j=sy; j<=ey; j++) { ctx.moveTo(sx*CONFIG.TILE_SIZE, j*CONFIG.TILE_SIZE); ctx.lineTo(ex*CONFIG.TILE_SIZE, j*CONFIG.TILE_SIZE); }
+        ctx.stroke();
+    }
+
+    entities.sort((a,b) => a.y - b.y).forEach(e => {
+        const px = e.x * CONFIG.TILE_SIZE; 
+        const py = e.y * CONFIG.TILE_SIZE;
+
+        if(e.type === 'tree') {
+            ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.beginPath(); ctx.arc(px+22, py+35, 12, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = '#795548'; ctx.fillRect(px+18, py+20, 9, 20);
+            let leafColor = e.variation > 0.5 ? '#2E7D32' : '#388E3C';
+            ctx.fillStyle = leafColor; 
+            ctx.beginPath(); ctx.arc(px+22 + Math.sin(e.sway)*2, py+12, 18, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = '#4CAF50'; 
+            ctx.beginPath(); ctx.arc(px+18 + Math.sin(e.sway)*2, py+8, 10, 0, Math.PI*2); ctx.fill();
+
+        } else {
+            const b = BUILDINGS[e.type];
+            if(!b) return;
+            const s = (b.size||1) * CONFIG.TILE_SIZE;
+
+            if(e.type === 'road') {
+                const hasN = (e.y > 0 && grid[e.x][e.y-1] && grid[e.x][e.y-1].type === 'road');
+                const hasS = (e.y < CONFIG.MAP_SIZE-1 && grid[e.x][e.y+1] && grid[e.x][e.y+1].type === 'road');
+                const hasW = (e.x > 0 && grid[e.x-1][e.y] && grid[e.x-1][e.y].type === 'road');
+                const hasE = (e.x < CONFIG.MAP_SIZE-1 && grid[e.x+1][e.y] && grid[e.x+1][e.y].type === 'road');
+
+                // צבע אספלט
+                ctx.fillStyle = '#34495e'; ctx.fillRect(px, py, s, s);
+                ctx.fillStyle = '#2c3e50'; ctx.fillRect(px+2, py+2, s-4, s-4);
+
+                // קווי הפרדה מקווקווים
+                ctx.strokeStyle = '#ecf0f1';
+                ctx.lineWidth = 2;
+                
+                if(hasN && hasS && !hasE && !hasW) {
+                    // כביש עומד
+                    ctx.setLineDash([8, 8]);
+                    ctx.beginPath(); ctx.moveTo(px + s/2, py); ctx.lineTo(px + s/2, py + s); ctx.stroke();
+                } else if(hasE && hasW && !hasN && !hasS) {
+                    // כביש שוכב
+                    ctx.setLineDash([8, 8]);
+                    ctx.beginPath(); ctx.moveTo(px, py + s/2); ctx.lineTo(px + s, py + s/2); ctx.stroke();
+                } else {
+                    // צומת או פניה - ללא פסים או אי תנועה קטן
+                    ctx.setLineDash([]);
+                    if((hasN || hasS) && (hasE || hasW)) {
+                        ctx.fillStyle = '#ecf0f1'; ctx.fillRect(px + s/2 - 2, py + s/2 - 2, 4, 4);
+                    }
+                }
+                ctx.setLineDash([]); // Reset
+            } else {
+                ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(px+8, py+8, s, s);
+                ctx.fillStyle = b.color; ctx.fillRect(px, py, s, s);
+                ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(px, py, s, s*0.25);
+                
+                if(b.light) {
+                    let lightOn = (isNight && hasPower) || (e.type === 'luxury_rest');
+                    ctx.fillStyle = lightOn ? b.light : 'rgba(255,255,255,0.3)';
+                    if(lightOn && isNight) { ctx.shadowBlur = 15; ctx.shadowColor = b.light; }
+                    
+                    for(let wx=px+15; wx<px+s-15; wx+=20) {
+                        for(let wy=py+s*0.35; wy<py+s-15; wy+=20) {
+                            if(!lightOn || Math.random()>0.15) ctx.fillRect(wx, wy, 10, 10);
+                        }
+                    }
+                    ctx.shadowBlur = 0;
+                }
+            }
+        }
+    });
+
+    // סוטורי ואנשים
+    agents.forEach(a => {
+        ctx.save();
+        ctx.translate(a.x, a.y);
+        
+        if(a.type === 'car') {
+            let angle = Math.atan2(a.dy, a.dx);
+            ctx.rotate(angle);
+            // צל
+            ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(-7, -3, 14, 8);
+            // רכב
+            ctx.fillStyle = a.color; ctx.fillRect(-8, -4, 16, 8); 
+            ctx.fillStyle = '#2c3e50'; ctx.fillRect(-4, -3, 8, 6); // גג וחלונות
+            ctx.fillStyle = '#87ceeb'; ctx.fillRect(2, -2.5, 2, 5); // חלון קדמי
+            
+            if(isNight) {
+                ctx.fillStyle = 'rgba(255, 255, 150, 0.4)';
+                ctx.beginPath(); ctx.moveTo(8, -3); ctx.lineTo(30, -10); ctx.lineTo(30, 10); ctx.moveTo(8, 3); ctx.fill();
+            }
+        } else {
+            // הולכי רגל אמיתיים (Stickmen מוקטנים)
+            ctx.fillStyle = a.color;
+            ctx.beginPath(); ctx.arc(0, -5, 2.5, 0, Math.PI*2); ctx.fill(); // ראש
+            ctx.strokeStyle = a.color; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(0, -2.5); ctx.lineTo(0, 3); ctx.stroke(); // גוף
+            // רגליים זזות בסימולציה לפי מיקום
+            let legSway = Math.sin((a.x + a.y) * 0.5) * 3;
+            ctx.beginPath(); ctx.moveTo(0, 3); ctx.lineTo(-2 + legSway, 7); ctx.stroke(); 
+            ctx.beginPath(); ctx.moveTo(0, 3); ctx.lineTo(2 - legSway, 7); ctx.stroke(); 
+        }
+        ctx.restore();
+    });
+
+    if(gridX >= 0 && gridX < CONFIG.MAP_SIZE && gridY >= 0 && gridY < CONFIG.MAP_SIZE) {
+        const px = gridX * CONFIG.TILE_SIZE; const py = gridY * CONFIG.TILE_SIZE;
+        
+        if(STATE.currentMode === 'chop') {
+            ctx.strokeStyle = '#e67e22'; ctx.lineWidth = 4; ctx.strokeRect(px, py, CONFIG.TILE_SIZE, CONFIG.TILE_SIZE);
+        } else if(STATE.currentMode === 'demolish') {
+            const target = grid[gridX][gridY];
+            if(target && target.type !== 'tree') {
+                const s = target.size * CONFIG.TILE_SIZE;
+                ctx.fillStyle = 'rgba(231, 76, 60, 0.5)'; ctx.fillRect(target.x*CONFIG.TILE_SIZE, target.y*CONFIG.TILE_SIZE, s, s);
+                ctx.strokeStyle = '#e74c3c'; ctx.lineWidth = 4; ctx.strokeRect(target.x*CONFIG.TILE_SIZE, target.y*CONFIG.TILE_SIZE, s, s);
+            } else {
+                ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(px, py, CONFIG.TILE_SIZE, CONFIG.TILE_SIZE);
+            }
+        } else if(STATE.currentMode === 'cursor') {
+            ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(px, py, CONFIG.TILE_SIZE, CONFIG.TILE_SIZE);
+        } else {
+            const b = BUILDINGS[STATE.currentMode];
+            if(b) {
+                const s = b.size * CONFIG.TILE_SIZE;
+                const bufferValid = STATE.currentMode === 'road' ? grid[gridX][gridY]===null : checkBufferZone(gridX, gridY, b.size);
+                const roadValid = STATE.currentMode === 'road' ? true : hasAdjacentRoad(gridX, gridY, b.size);
+                const valid = bufferValid && roadValid;
+                
+                ctx.fillStyle = valid ? 'rgba(46, 204, 113, 0.6)' : 'rgba(231, 76, 60, 0.6)'; ctx.fillRect(px, py, s, s);
+                ctx.strokeStyle = valid ? '#27ae60' : '#c0392b'; ctx.lineWidth = 3; ctx.strokeRect(px, py, s, s);
+            }
+        }
+    }
+
+    ctx.restore();
+
+    if(isNight) {
+        ctx.fillStyle = 'rgba(20, 30, 80, 0.45)';
+        ctx.globalCompositeOperation = 'multiply'; ctx.fillRect(0,0, canvas.width, canvas.height);
+        ctx.globalCompositeOperation = 'source-over';
+    }
+
+    particles.forEach(p => {
+        ctx.fillStyle = p.ui ? p.color : `rgba(255,255,255,${p.alpha})`;
+        ctx.font = 'bold 18px Arial'; ctx.shadowBlur=3; ctx.shadowColor='rgba(0,0,0,0.5)';
+        ctx.fillText(p.ui ? "₪" : "✦", p.ui ? p.x : (p.x - STATE.camera.x)*STATE.camera.zoom, p.ui ? p.y : (p.y - STATE.camera.y)*STATE.camera.zoom);
+        ctx.shadowBlur=0;
+    });
+
+    requestAnimationFrame(draw);
+}
+
+function spawnParticles(x, y, color, count=5, ui=false) {
+    for(let i=0; i<count; i++) {
+        particles.push({ x: x+(Math.random()-0.5)*30, y: y, color: color, life: 35, alpha: 1, sy: Math.random()*2+1, sx: (Math.random()-0.5)*2, ui: ui });
+    }
+}
+
+function notify(text, type='info') {
+    const t = document.getElementById('toaster');
+    const d = document.createElement('div'); d.className = `toast ${type}`; d.innerText = text;
+    t.appendChild(d); setTimeout(() => d.remove(), 4500);
+}
+
+function setMode(mode, element) {
+    STATE.currentMode = mode;
+    document.querySelectorAll('.build-item').forEach(b => b.classList.remove('active'));
+    if(element) element.classList.add('active');
+}
+
+function toggleModal(id) {
+    closeAllModals();
+    document.getElementById(id).classList.add('active');
+    document.getElementById('overlay').classList.add('active');
+}
+function closeAllModals() {
+    document.querySelectorAll('.modal, .modal-overlay').forEach(e => e.classList.remove('active'));
+}
+
+function updateUI() {
+    document.getElementById('ui-pop').innerText = STATE.population.toLocaleString();
+    document.getElementById('ui-jobs').innerText = `${STATE.employed} / ${STATE.totalJobs}`;
+    document.getElementById('ui-money').innerText = '₪' + Math.floor(STATE.money).toLocaleString();
+    
+    const en = document.getElementById('ui-energy');
+    en.innerText = `${STATE.energyConsumed} / ${STATE.energyProduced}`;
+    en.style.color = STATE.energyConsumed > STATE.energyProduced ? 'var(--accent-red)' : 'var(--accent-gold)';
+
+    const hp = document.getElementById('ui-happy');
+    hp.innerText = `${Math.floor(STATE.happiness)}%`;
+    hp.style.color = STATE.happiness < 50 ? 'var(--accent-red)' : 'inherit';
+    
+    let sign = STATE.income >= 0 ? '+' : '';
+    const inc = document.getElementById('ui-income');
+    inc.innerText = `${sign}₪${Math.floor(STATE.income)}/ש`;
+    inc.style.color = STATE.income >= 0 ? 'var(--accent-green)' : 'var(--accent-red)';
+    
+    let hrs = Math.floor((STATE.timeOfDay / CONFIG.DAY_LENGTH) * 24).toString().padStart(2,'0');
+    let mins = Math.floor(((STATE.timeOfDay / CONFIG.DAY_LENGTH) * 24 * 60) % 60).toString().padStart(2,'0');
+    document.getElementById('ui-time').innerText = `${hrs}:${mins}`;
+    document.getElementById('ui-day').innerText = STATE.daysPassed;
+
+    document.getElementById('inv-wood').innerText = STATE.inventory.wood;
+    document.getElementById('inv-bricks').innerText = STATE.inventory.bricks;
+    document.getElementById('inv-nails').innerText = STATE.inventory.nails;
+    document.getElementById('inv-steel').innerText = STATE.inventory.steel;
+    document.getElementById('ui-debt').innerText = '₪' + Math.floor(STATE.debt).toLocaleString();
+    
+    if(document.getElementById('marketModal').classList.contains('active')) {
+        for(let k in MARKET) {
+            const p = Math.floor(MARKET[k].price);
+            document.getElementById(`price-${k}`).innerText = p;
+            const bt = document.getElementById(`buy-total-${k}`); if(bt) bt.innerText = p*5;
+            const st = document.getElementById(`sell-total-${k}`); if(st) st.innerText = p*5;
+        }
+    }
+}
+
+init();
+draw();
+</script>
+</body>
+</html>
